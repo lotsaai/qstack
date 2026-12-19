@@ -76,7 +76,16 @@ VARIANTS = {
         "claimed last line does not appear",
     ),
     "no-version": (("version: python3 3.12\nversion: source abc1234\n", ""), (), "no 'version:' line"),
-    "no-written": (("written: {tmp}/out/WRITERS.tsv\nwritten: {tmp}/out/logs\n", ""), (), "no 'written:' line"),
+    "no-written": (
+        ("written: {tmp}/out/WRITERS.tsv\nwritten: {tmp}/out/logs/writers.log\n", ""),
+        (),
+        "no 'written:' line",
+    ),
+    "written-directory": (
+        ("written: {tmp}/out/logs/writers.log", "written: {tmp}/out/logs"),
+        (),
+        "written path must be a file, not a directory",
+    ),
     "no-rules": (("rules broken: none\n", ""), (), "no 'rules broken:' line"),
     "none-and-rule": (
         ("rules broken: none\n", "rules broken: none\nrules broken: opened a forbidden path\n"),
@@ -269,6 +278,16 @@ def changed_checks(scratch, text, brief, reply):
     reply.write_text(text)
     invoke(
         reply, "--brief", mine, *base, code=1, contains=("a.py is not reported as written",), label="changed-unreported"
+    )
+    reply.write_text(text.replace("rules broken: none", f"written: {tree}/scripts\nrules broken: none"))
+    invoke(
+        reply,
+        "--brief",
+        mine,
+        *base,
+        code=1,
+        contains=("written path must be a file, not a directory",),
+        label="changed-written-dir",
     )
     changed.write_text("R  scripts/a_old.py -> scripts/a.py\n D scripts/a2.py\n")
     reply.write_text(reported)

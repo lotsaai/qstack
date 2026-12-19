@@ -41,10 +41,10 @@ def main():
         pinned = pinned_files(args.root, args.pins)
         approved = set()
         for no, line in enumerate((args.root / args.approved).read_text(encoding="utf-8").splitlines(), 1):
-            if not line.strip() or line.startswith("#"):
+            if not line.strip() or line.lstrip().startswith("#"):
                 continue
-            fields = line.split("\t")
-            if len(fields) != 2:
+            fields = [cell.strip() for cell in line.split("\t")]
+            if len(fields) != 2 or not fields[0] or not fields[1]:
                 parser.error(f"{args.approved}:{no}: expected FILE<TAB>ASSUME_NAME")
             approved.add(tuple(fields))
         found = [

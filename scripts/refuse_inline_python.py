@@ -80,7 +80,37 @@ WRAPPERS = {
     "command": (set(), 0),
     "builtin": (set(), 0),
     "exec": ({"-a"}, 0),
-    "sudo": ({"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C", "-D", "--chdir", "-r", "-t"}, 0),
+    "sudo": (
+        {
+            "-u",
+            "--user",
+            "-U",
+            "--other-user",
+            "-g",
+            "--group",
+            "-h",
+            "--host",
+            "-p",
+            "--prompt",
+            "-C",
+            "--close-from",
+            "-c",
+            "--login-class",
+            "-D",
+            "--chdir",
+            "-R",
+            "--chroot",
+            "-r",
+            "--role",
+            "-T",
+            "--command-timeout",
+            "-t",
+            "--type",
+            "-a",
+            "--auth-type",
+        },
+        0,
+    ),
     "xargs": (
         {
             "-I",
@@ -97,6 +127,7 @@ WRAPPERS = {
             "--max-procs",
             "--max-lines",
             "--max-chars",
+            "--process-slot-var",
             "--replace",
             "--eof",
         },
@@ -117,7 +148,11 @@ RUNNER_VALUED = {
     "-p",
     "--prefix",
     "--with",
+    "--with-requirements",
+    "--with-editable",
     "--python",
+    "--python-preference",
+    "--python-fetch",
     "--directory",
     "--project",
     "--env-file",
@@ -125,15 +160,36 @@ RUNNER_VALUED = {
     "--environment",
     "--from",
     "--group",
+    "--only-group",
     "--extra",
     "--package",
     "--cache-dir",
     "--config-file",
     "--color",
+    "--index",
+    "--default-index",
     "--index-url",
+    "--extra-index-url",
+    "--find-links",
+    "-f",
+    "--index-strategy",
+    "--allow-insecure-host",
+    "--keyring-provider",
+    "--resolution",
+    "--prerelease",
+    "--fork-strategy",
+    "--link-mode",
+    "--exclude-newer",
+    "--refresh-package",
+    "--reinstall-package",
+    "--no-build-package",
+    "--no-binary-package",
     "--root-prefix",
     "-r",
     "--manifest-path",
+    "-m",
+    "--module",
+    "--interpreter",
 }
 # bash and sh long options that take a value; every other long option is a flag
 SHELL_VALUED = {"--init-file", "--rcfile"}
@@ -273,16 +329,72 @@ class Lexer:
         raise ValueError("unclosed double quote")
 
     def ansi_quoted(self, start):
+        escapes = {
+            "a": "\a",
+            "b": "\b",
+            "e": "\x1b",
+            "E": "\x1b",
+            "f": "\f",
+            "n": "\n",
+            "r": "\r",
+            "t": "\t",
+            "v": "\v",
+            "\\": "\\",
+            "'": "'",
+            '"': '"',
+            "?": "?",
+        }
         text, index = self.text, start + 2
         self.add("")
         while index < len(text):
+            ch = text[index]
+            if ch == "'":
+                return index + 1
+            if ch != "\\":
+                self.add(ch)
+                index += 1
+                continue
+            index += 1
+            if index >= len(text):
+                raise ValueError("unclosed $'...' quote")
+            esc = text[index]
+            if esc in escapes:
+                self.add(escapes[esc])
+                index += 1
+            elif esc in "01234567":
+                end = index + 1
+                while end < len(text) and end < index + 3 and text[end] in "01234567":
+                    end += 1
+                self.add(chr(int(text[index:end], 8) & 0xFF))
+                index = end
+            elif esc in "xuU":
+                max_digits = {"x": 2, "u": 4, "U": 8}[esc]
+                end = index + 1
+                while end < len(text) and end < index + 1 + max_digits and text[end] in "0123456789abcdefABCDEF":
+                    end += 1
+                if end == index + 1:
+                    self.add("\\" + esc)
+                else:
+                    code = int(text[index + 1 : end], 16)
+                    self.add(chr(code) if code <= 0x10FFFF else "\\" + text[index:end])
+                index = end
+            elif esc == "c" and index + 1 < len(text):
+                ctrl = text[index + 1]
+                self.add(chr(ord(ctrl.upper()) ^ 64))
+                index += 2
+            else:
+                self.add("\\" + esc)
+                index += 1
+        raise ValueError("unclosed $'...' quote")
+
+    def ansi_quoted_end(self, start):
+        text, index = self.text, start + 2
+        while index < len(text):
             if text[index] == "\\":
-                self.add(text[index : index + 2])
                 index += 2
             elif text[index] == "'":
                 return index + 1
             else:
-                self.add(text[index])
                 index += 1
         raise ValueError("unclosed $'...' quote")
 
@@ -293,6 +405,8 @@ class Lexer:
             char = text[index]
             if char == "\\":
                 index += 2
+            elif text.startswith("$'", index):
+                index = self.ansi_quoted_end(index)
             elif char == "'":
                 end = text.find("'", index + 1)
                 if end == -1:
@@ -416,8 +530,12 @@ class Checker:
                 continue
             if self.is_guard(word):
                 return
-            if name == "command" and any(w in {"-v", "-V"} for w in words[index + 1 : index + 3]):
-                return  # a lookup, not a run
+            if name == "command":
+                for w in words[index + 1 :]:
+                    if w == "--" or not w.startswith("-") or w == "-":
+                        break
+                    if "v" in w[1:] or "V" in w[1:]:
+                        return  # a lookup, not a run
             if name in WRAPPERS:
                 index = self.skip_wrapper(name, words, index + 1, depth)
                 continue
@@ -476,6 +594,7 @@ class Checker:
 
     def skip_wrapper(self, name, words, index, depth):
         valued, positional = WRAPPERS[name]
+        saw_cpu_list = False
         while index < len(words) and words[index].startswith("-") and words[index] != "-":
             option = words[index]
             if option == "--":
@@ -486,10 +605,16 @@ class Checker:
                 if index is None:
                     return len(words)
                 continue
+            if name == "taskset" and (option in {"-c", "--cpu-list"} or option.startswith("--cpu-list=")):
+                saw_cpu_list = True
+                index += 2 if option in {"-c", "--cpu-list"} else 1
+                continue
             index += 2 if option in valued else 1
         if name == "env":
             while index < len(words) and ASSIGNMENT.fullmatch(words[index]):
                 index += 1
+        if name == "taskset" and saw_cpu_list:
+            positional = 0
         index += positional
         if name == "flock" and index < len(words) and words[index] in {"-c", "--command"}:
             if index + 1 < len(words):

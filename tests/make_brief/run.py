@@ -140,6 +140,11 @@ def main():
         fields.write_text(text)
         make(fields, "--out", brief, code=0, contains=("OK make_brief: wrote", "3 computed values"), label="base")
         body = brief.read_text()
+        stamp_line = body.splitlines()[1]
+        require(
+            "/Users/" not in stamp_line and "/home/" not in stamp_line, f"stamp embedded personal path: {stamp_line}"
+        )
+        require("template templates/task-brief.md " in stamp_line, f"stamp template not relative to root: {stamp_line}")
         # S20: each file's own header is skipped: 6 rows, 4 of them undecided ('awk NR>1' over the three gives 10).
         require(
             f"6 rows of `{tmp}/fail-1.tsv`, `{tmp}/fail-2.tsv` and `{tmp}/fail-3.tsv` to" in body,

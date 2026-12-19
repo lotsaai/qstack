@@ -437,6 +437,16 @@ def main():
                 hidden.replace(SOURCE, SOURCE + "- `/srv/ok/../blind/answers.tsv`: the key.\n"),
                 "contains /srv/blind/answers.tsv",
             ),
+            (
+                "blind-file-uri",
+                hidden.replace(SOURCE, SOURCE + "- file:///srv/blind/answers.tsv is the key.\n"),
+                "contains /srv/blind/answers.tsv",
+            ),
+            (
+                "blind-file-localhost-uri",
+                hidden.replace(SOURCE, SOURCE + "- file://localhost/srv/blind/answers.tsv is the key.\n"),
+                "contains /srv/blind/answers.tsv",
+            ),
         ):
             require(changed != hidden, f"{name}: fixture text not found")
             brief.write_text(changed)

@@ -121,11 +121,16 @@ def check_row(row, where, docs, error):
                 )
     if docs is None:
         return
+    docs_root = docs.resolve()
     for source, first, last, quote in items:
         if re.match(r"[a-z]+://", source):
             continue
-        path = docs / source
-        if not path.is_file():
+        src_path = Path(source)
+        if src_path.is_absolute():
+            error(where, f"doc_read {source} is not a file under {docs}")
+            continue
+        path = (docs_root / src_path).resolve()
+        if not path.is_relative_to(docs_root) or not path.is_file():
             error(where, f"doc_read {source} is not a file under {docs}")
             continue
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()

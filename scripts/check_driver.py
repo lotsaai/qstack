@@ -13,33 +13,120 @@ NOISE = re.compile(
     re.DOTALL,
 )
 UNIT_STATE = re.compile(r"\btype\s+State\s*=\s*\(\s*\)\s*;")
-SWITCH = re.compile(r"\bswitch!\s*\(\s*[A-Za-z_][A-Za-z_0-9]*\s*\{")
+SWITCH = re.compile(r"\bswitch!\s*([(\[{])")
 STRUCT = re.compile(r"((?:#\s*\[[^\]]*\]\s*)+)(?:pub(?:\s*\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z_0-9]*)[^;{(]*\{")
+EMPTY_STRUCT = re.compile(
+    r"((?:#\s*\[[^\]]*\]\s*)+)(?:pub(?:\s*\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z_0-9]*)"
+    r"(?:\s*<[^>]*>)?\s*(?:;|\(\s*\)\s*;)"
+)
 
 
 def blank(text):
     return NOISE.sub(lambda m: "\n" * m.group().count("\n"), text)
 
 
+def _strip_outer_parens(text, base):
+    """Strip whitespace and balanced outer parentheses, returning (stripped, start_offset)."""
+    start, end = 0, len(text)
+    while start < end:
+        while start < end and text[start].isspace():
+            start += 1
+        while end > start and text[end - 1].isspace():
+            end -= 1
+        if end - start >= 2 and text[start] == "(" and text[end - 1] == ")":
+            depth, matched = 0, True
+            for k in range(start, end):
+                if text[k] == "(":
+                    depth += 1
+                elif text[k] == ")":
+                    depth -= 1
+                    if depth == 0 and k < end - 1:
+                        matched = False
+                        break
+            if matched and depth == 0:
+                start += 1
+                end -= 1
+                continue
+        break
+    return text[start:end], base + start
+
+
 def catch_all_arms(code):
     """Yield the offset of each `_` case at the top level of a switch! body."""
     for match in SWITCH.finditer(code):
-        depth, i = 1, match.end()
-        while depth and i < len(code):
-            char = code[i]
-            if char in "{([":
-                depth += 1
-            elif char in "})]":
-                depth -= 1
-            # Inside the case list a bare `_` can only start the catch-all case.
-            elif (
-                char == "_"
-                and depth == 1
-                and not re.match(r"\w", code[i - 1])
-                and not re.match(r"\w", code[i + 1 : i + 2])
-            ):
-                yield i
+        i, outer_depth = match.end(), 1
+        while outer_depth > 0 and i < len(code):
+            ch = code[i]
+            if ch == "{" and outer_depth == 1:
+                break
+            if ch in "([":
+                outer_depth += 1
+            elif ch in ")]}":
+                outer_depth -= 1
             i += 1
+        if i >= len(code) or code[i] != "{":
+            continue
+        i += 1
+        brace_depth, paren_depth, bracket_depth = 1, 0, 0
+        in_pattern, pat_start = True, i
+        while brace_depth > 0 and i < len(code):
+            ch = code[i]
+            if in_pattern:
+                if code.startswith("=>", i) and brace_depth == 1 and paren_depth == 0 and bracket_depth == 0:
+                    pat, offset = _strip_outer_parens(code[pat_start:i], pat_start)
+                    if pat == "_" or re.match(r"^_\s+if\b", pat):
+                        yield offset
+                    in_pattern = False
+                    i += 2
+                    continue
+                if ch == "{":
+                    brace_depth += 1
+                elif ch == "}":
+                    brace_depth -= 1
+                elif ch == "(":
+                    paren_depth += 1
+                elif ch == ")":
+                    paren_depth -= 1
+                    if paren_depth < 0:
+                        break
+                elif ch == "[":
+                    bracket_depth += 1
+                elif ch == "]":
+                    bracket_depth -= 1
+                    if bracket_depth < 0:
+                        break
+                i += 1
+            else:
+                if ch == "," and brace_depth == 1 and paren_depth == 0 and bracket_depth == 0:
+                    in_pattern = True
+                    pat_start = i + 1
+                elif ch == "{":
+                    brace_depth += 1
+                elif ch == "}":
+                    brace_depth -= 1
+                    if brace_depth == 0:
+                        break
+                    if (
+                        brace_depth == 1
+                        and paren_depth == 0
+                        and bracket_depth == 0
+                        and not re.match(r"\belse\b", code[i + 1 :].lstrip())
+                    ):
+                        in_pattern = True
+                        pat_start = i + 1
+                elif ch == "(":
+                    paren_depth += 1
+                elif ch == ")":
+                    paren_depth -= 1
+                    if paren_depth < 0:
+                        break
+                elif ch == "[":
+                    bracket_depth += 1
+                elif ch == "]":
+                    bracket_depth -= 1
+                    if bracket_depth < 0:
+                        break
+                i += 1
 
 
 def problems(code):
@@ -54,6 +141,10 @@ def problems(code):
         attributes, name = match.groups()
         if "Deserialize" in attributes and "deny_unknown_fields" not in attributes:
             yield line(match.start(2)), f"struct {name} derives Deserialize without #[serde(deny_unknown_fields)]"
+    for match in EMPTY_STRUCT.finditer(code):
+        attributes, name = match.groups()
+        if "Deserialize" in attributes:
+            yield line(match.start(2)), f"struct {name} derives Deserialize with no fields"
 
 
 def main():

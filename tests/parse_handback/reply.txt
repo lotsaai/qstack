@@ -11,7 +11,7 @@ last line: cites checked: 4, errors=0
 version: python3 3.12
 version: source abc1234
 written: {tmp}/out/WRITERS.tsv
-written: {tmp}/out/logs
+written: {tmp}/out/logs/writers.log
 rules broken: none
 END HANDBACK
 

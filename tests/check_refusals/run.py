@@ -100,6 +100,7 @@ def main():
         docs = scratch / "tree"
         (docs / "docs").mkdir(parents=True)
         (docs / "docs" / "control.md").write_text(DOC)
+        (scratch / "outside.md").write_text(DOC)
         good = record(scratch / "good.tsv", GOOD)
         invoke(
             good,
@@ -137,6 +138,14 @@ def main():
             ),
             "absent-doc": (
                 change(GOOD[0], doc_read='docs/other.md:2 "Call pause() before release_cache()."'),
+                "is not a file under",
+            ),
+            "traversal-doc": (
+                change(GOOD[0], doc_read='../outside.md:2 "Call pause() before release_cache()."'),
+                "is not a file under",
+            ),
+            "absolute-doc": (
+                change(GOOD[0], doc_read=f'{scratch / "outside.md"}:2 "Call pause() before release_cache()."'),
                 "is not a file under",
             ),
             "line-outside": (

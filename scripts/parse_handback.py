@@ -246,6 +246,8 @@ def main():
         written.append((no, path))
         if not path.exists():
             error(no, f"written file does not exist: {value}")
+        elif path.is_dir():
+            error(no, f"written path must be a file, not a directory: {value}")
 
     refs = [(None, *ref) for ref in args.ref]
     base = root
@@ -359,7 +361,7 @@ def main():
                     "may not share a writable file",
                 )
             elif mine:
-                if not deleted and not any(path == w or path.is_relative_to(w) for _, w in written):
+                if not deleted and not any(path == w for _, w in written):
                     error(None, f"changed file {path} is not reported as written")
             elif len(owners) > 1:
                 error(

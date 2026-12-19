@@ -30,6 +30,7 @@ def main():
         d = Path(directory)
         files = {
             "actions": "init\nacquire\nexpire\n",
+            "actions-no-nl": "init\nacquire\nreset",
             "none": "",
             "a.itf.json": '{"states":[{"mbt::actionTaken":"init"},{"mbt::actionTaken":"acquire"}]}',
             "b.itf.json": '{"states":[{"mbt::actionTaken":"init"},{"mbt::actionTaken":"expire"}]}',
@@ -44,6 +45,14 @@ def main():
             (d / name).write_text(text)
         run = lambda code, label, *args, **kw: cases.expect(code, label, "bash", COV, *args, cwd=d, **kw)
         run(0, "every required action occurs", "actions", "a.itf.json", "b.itf.json")
+        run(
+            1,
+            "last action without trailing newline is checked",
+            "actions-no-nl",
+            "a.itf.json",
+            "b.itf.json",
+            contains=("TRACE COVERAGE FAIL",),
+        )
         run(1, "an action never occurs", "actions", "a.itf.json", contains=("TRACE COVERAGE FAIL",))
         run(1, "trace has no states", "actions", "empty.itf.json")
         run(1, "trace was not generated with mbt", "actions", "a.itf.json", "b.itf.json", "nombt.itf.json")

@@ -20,7 +20,7 @@ if grep -qx null <<<"$taken"; then
 	echo 'TRACE COVERAGE FAIL: a state has no mbt::actionTaken; generate the traces with --mbt' >&2; exit 1
 fi
 missing=0
-while IFS= read -r a; do
+while IFS= read -r a || [ -n "$a" ]; do
 	[ -n "$a" ] || continue
 	n=$(grep -cxF -- "$a" <<<"$taken")
 	printf '%6d  %s\n' "$n" "$a"
