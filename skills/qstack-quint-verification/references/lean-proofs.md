@@ -80,8 +80,10 @@ Each step below ends when its check holds.
 1. **Lay out the files.** One base file loads the spec with the same `quint_module` line as the file
    of obligations. Every other file imports the base file, or a file that imports it, and opens the
    module with `veil module M` in place of `quint_module`, where `M` is the main module. Each file
-   ends with `end M`. The check passes when only the base file and the file of obligations contain
-   `quint_module`.
+   ends with `end M`. Avoid Lean 4 reserved keywords (`instance`, `end`, `structure`, `theorem`,
+   `def`, `match`, `where`) as Quint module names, including instance modules, because Veil closes
+   the scope with `end M` and Lean rejects reserved keywords there. The check passes when only the
+   base file and the file of obligations contain `quint_module`.
 2. **Generate the steps.** Add `#gen_steps` to the base file, after `quint_module`. It declares the
    following, inside the module:
    - `Step th s s'`, with one constructor for each action. The constructor's explicit arguments are the

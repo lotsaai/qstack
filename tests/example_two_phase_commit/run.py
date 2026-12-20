@@ -44,6 +44,22 @@ def main():
             cwd=d,
             contains=("VERDICT PASS",),
         )
+        cases.expect(
+            0,
+            "bounded veil check",
+            *gate(
+                "verify",
+                "instance.qnt",
+                "--backend",
+                "veil",
+                "--main",
+                "two_phase_commit_3",
+                "--invariants",
+                "consistency",
+            ),
+            cwd=d,
+            contains=("VERDICT PASS",),
+        )
         mbt = ("--mbt", "--max-steps=20", "--seed=1")
         cases.expect(
             0,
