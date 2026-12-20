@@ -135,7 +135,7 @@ def main():
     invoke(HERE / "good.tsv", code=2, contains=("ERROR arguments:",), label="plan-option-required")
     invoke(HERE / "good.tsv", "--plan", HERE / "plan.txt", "--no-plan", code=2, contains=("ERROR arguments:",))
     with tempfile.TemporaryDirectory(prefix="check-unit-table-") as directory:
-        scratch = Path(directory)
+        scratch = Path(directory).resolve()
         make_evidence(scratch, good + bad)
         table, plan = scratch / "UNITS.tsv", scratch / "PLAN.txt"
         plan.write_text((HERE / "plan.txt").read_text())

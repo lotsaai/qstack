@@ -4,6 +4,7 @@
 The bad text is assembled at run time (code points, split strings) so that this repository's own hygiene scan
 finds nothing in this file."""
 
+import errno
 import shutil
 import subprocess
 import sys
@@ -139,13 +140,22 @@ def invoke(*args, code, contains=(), label=""):
     return output
 
 
+class UnsupportedFilename(OSError):
+    """Raised when the host filesystem rejects a non-UTF-8 test filename (e.g., APFS EILSEQ)."""
+
+
 def build(root, files):
     if root.exists():
         shutil.rmtree(root)
     for name, text in {**GOOD, **files}.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(text if isinstance(text, bytes) else text.encode())
+        try:
+            path.write_bytes(text if isinstance(text, bytes) else text.encode())
+        except OSError as exc:
+            if exc.errno in (errno.EILSEQ, errno.EINVAL):
+                raise UnsupportedFilename(str(exc)) from exc
+            raise
     (root / "assets").mkdir(exist_ok=True)
     (root / "assets" / "logo.bin").write_bytes(b"\x89PNG\x00\x00" + CJK.encode() + HOME.encode())
 
@@ -178,8 +188,14 @@ def main():
         )
         (tree / "scripts" / "hygiene-allow.tsv").write_text(ALLOW + "private-term\tREADME.md\tproduct name\n")
         invoke(tree, "--walk", code=0, label="unrun-rule-entry-not-unused")
+        ran_bad = 0
         for name, (files, extra, fragments) in BAD.items():
-            build(tree, files)
+            try:
+                build(tree, files)
+            except UnsupportedFilename:
+                # APFS rejects non-UTF-8 paths on disk; history_not_utf8 below still exercises scan_name().
+                continue
+            ran_bad += 1
             args = [arg.replace("{tmp}", str(scratch)) for arg in extra]
             invoke(tree, "--walk", *args, code=1, contains=fragments, label=name)
         build(tree, {})
@@ -211,7 +227,7 @@ def main():
         empty.mkdir()
         invoke(empty, "--walk", code=1, contains=("no files to scan",), label="empty-tree")
         histories = commit_cases(scratch / "history")
-    print(f"PASS check_hygiene: 1 good tree, {len(BAD)} bad trees, {histories} histories, {checks} CLI checks")
+    print(f"PASS check_hygiene: 1 good tree, {ran_bad} bad trees, {histories} histories, {checks} CLI checks")
     return 0
 
 
@@ -264,6 +280,17 @@ def commit_cases(root):
         parents=[main_tip, repo.ref("side")],
     )
     run(f"{fork}..main", 1, (f"HIT cjk {side[:12]}:docs/side.md:1: {CJK}",), "history-merged-branch")
+    # Non-UTF-8 path in git history (works even on APFS where working-tree creation returns EILSEQ).
+    before_bad = repo.ref()
+    non_utf8 = b"docs/caf\xe9.md".decode("utf-8", "surrogateescape")
+    bad_name_commit = repo.commit({**clean, non_utf8: "English only\n"}, "add non-utf8 filename")
+    repo.commit(clean, "drop non-utf8 filename")
+    run(
+        f"{before_bad}..main",
+        1,
+        (f"HIT encoding {bad_name_commit[:12]}:docs/caf", "file name is not valid UTF-8"),
+        "history-not-utf8-name",
+    )
     # Allow entries excuse file versions by path, never messages; templates stay allowed in history too.
     tip = repo.ref()
     repo.commit({**clean, "templates/units.tsv": "unit_id\tstatus\tnote\n"}, "template column")

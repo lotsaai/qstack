@@ -5,6 +5,8 @@
 
 set -uo pipefail
 
+[ -z "${TMPDIR:-}" ] || mkdir -p "$TMPDIR"
+
 failed=()
 for t in tests/*/run.sh; do
 	bash "$t" || failed+=("$(basename "$(dirname "$t")")")

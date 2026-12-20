@@ -57,7 +57,7 @@ def main():
         (scratch / "bin").mkdir()
         git = scratch / "bin" / "git"
         git.write_text(
-            '#!/usr/bin/bash\n# stand-in for git status --porcelain=v1: print the prepared status\ncat "$FAKE_STATUS"\n'
+            '#!/usr/bin/env bash\n# stand-in for git status --porcelain=v1: print the prepared status\ncat "$FAKE_STATUS"\n'
         )
         git.chmod(0o755)
         invoke(

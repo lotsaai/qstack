@@ -51,8 +51,11 @@ class Repo:
         for name, children in below.items():
             items.append((name, "40000", self.tree(children)))
         # Git orders entries by name, comparing a directory's name as if it ended with '/'.
-        items.sort(key=lambda item: item[0].encode() + (b"/" if item[1] == "40000" else b""))
-        body = b"".join(f"{mode} {name}".encode() + b"\0" + bytes.fromhex(sha) for name, mode, sha in items)
+        items.sort(key=lambda item: item[0].encode("utf-8", "surrogateescape") + (b"/" if item[1] == "40000" else b""))
+        body = b"".join(
+            f"{mode} {name}".encode("utf-8", "surrogateescape") + b"\0" + bytes.fromhex(sha)
+            for name, mode, sha in items
+        )
         return self.write_object("tree", body)
 
     def commit(self, files, message, parents=None, ref="main"):

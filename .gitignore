@@ -6,5 +6,6 @@ build/
 dist/
 .venv/
 .DS_Store
-/.scratch/
+/.scratch/*
+!/.scratch/.gitkeep
 /prepwork/
