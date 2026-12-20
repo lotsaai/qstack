@@ -22,10 +22,17 @@ jobs:
       # mise.toml points TMPDIR at .scratch, which the checkout does not have.
       - run: mkdir -p .scratch
       # Veil and its Lean build take minutes; reuse them while quint's locked version is unchanged.
-      - uses: actions/cache@v4
+      # Saved right after the install, so a failing test step cannot stop the cache from being written.
+      - id: veil-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.quint
           key: quint-veil-${{ runner.os }}-${{ hashFiles('mise.lock') }}
       - run: quint veil install
+      - if: steps.veil-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.quint
+          key: ${{ steps.veil-cache.outputs.cache-primary-key }}
       - run: quint veil status
       - run: mise run verify
